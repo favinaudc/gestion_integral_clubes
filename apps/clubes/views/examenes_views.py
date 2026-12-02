@@ -1,160 +1,353 @@
-from django.views.generic import DetailView, ListView, DeleteView, UpdateView, CreateView
-from django.urls import reverse_lazy
-from apps.clubes.models import MetricaRegistrada, PlanillaExamen, ParametroEvaluacion
-from apps.customauth.mixins import LoginRequiredMixinConMensaje
-from ..mixins import SharedFormMixin
-from ..forms import PlanillaExamenForm, ParametroEvaluacionForm, ResultadoExamenForm, MetricaRegistradaForm
+from django.contrib import messages
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.http import Http404
+from django.shortcuts import get_object_or_404
+from django.urls import reverse, reverse_lazy
+from django.views.generic import (
+    CreateView,
+    DeleteView,
+    FormView,
+    ListView,
+    UpdateView,
+)
 
-class PlanillaExamenCreateView(LoginRequiredMixinConMensaje, SharedFormMixin, CreateView):
+from apps.customauth.mixins import (
+    LoginRequiredMixinConMensaje,
+    RolRequeridoMixin,
+)
+
+from ..examenes import (
+    clubes_administrados_por,
+    entrenador_puede_evaluar_fichaje,
+    es_admin,
+    planillas_gestionables_por,
+    resultados_visibles_para,
+)
+from ..forms import (
+    AplicarPlanillaForm,
+    ParametroEvaluacionForm,
+    PlanillaExamenForm,
+    RegistrarMetricasExamenForm,
+)
+from ..models import (
+    AsignacionEntrenador,
+    Fichaje,
+    MetricaRegistrada,
+    ParametroEvaluacion,
+    PlanillaExamen,
+    ResultadoExamen,
+)
+from ..mixins import SharedFormMixin
+
+
+class AdminOClubAdminMixin(LoginRequiredMixinConMensaje):
+    def dispatch(self, request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return self.handle_no_permission()
+        if not (
+            es_admin(request.user)
+            or clubes_administrados_por(request.user).exists()
+        ):
+            raise PermissionDenied
+        return super().dispatch(request, *args, **kwargs)
+
+
+class PlanillaExamenListView(AdminOClubAdminMixin, ListView):
+    model = PlanillaExamen
+    template_name = 'clubes/planillaexamen/planillaexamen_list.html'
+    context_object_name = 'planillas'
+
+    def get_queryset(self):
+        return planillas_gestionables_por(self.request.user).prefetch_related(
+            'parametros',
+        )
+
+
+class PlanillaExamenCreateView(
+    AdminOClubAdminMixin,
+    SharedFormMixin,
+    CreateView,
+):
     model = PlanillaExamen
     form_class = PlanillaExamenForm
-    success_url = reverse_lazy('clubes:listar_planilla_examen')  # Redirige a la lista de planillas de examen después de crear una planilla
+    success_url = reverse_lazy('clubes:listar_planillas_examen')
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
+    def form_valid(self, form):
+        if es_admin(self.request.user):
+            form.instance.club = None
+        messages.success(self.request, 'Planilla de examen creada.')
+        return super().form_valid(form)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Crear planilla de examen'
+        context['titulo'] = 'Crear planilla de examen'
+        context['url_volver'] = 'clubes:listar_planillas_examen'
         return context
 
-class PlanillaExamenListView(LoginRequiredMixinConMensaje, ListView):
-    model = PlanillaExamen
-    template_name = 'clubes/planillaexamen/planilla_examen_list.html'
-    context_object_name = 'planillas'  # Nombre del contexto para acceder a las planillas de examen en la plantilla
 
-class PlanillaExamenUpdateView(LoginRequiredMixinConMensaje, SharedFormMixin, UpdateView):
+class PlanillaExamenUpdateView(
+    AdminOClubAdminMixin,
+    SharedFormMixin,
+    UpdateView,
+):
     model = PlanillaExamen
     form_class = PlanillaExamenForm
-    success_url = reverse_lazy('clubes:listar_planilla_examen')  # Redirige a la lista de planillas de examen después de editar una planilla
+    success_url = reverse_lazy('clubes:listar_planillas_examen')
+
+    def get_queryset(self):
+        return planillas_gestionables_por(self.request.user)
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
         context['titulo'] = f'Editar planilla de examen {self.object}'
+        context['url_volver'] = 'clubes:listar_planillas_examen'
         return context
 
-class PlanillaExamenDeleteView(LoginRequiredMixinConMensaje, DeleteView):
+
+class PlanillaExamenDeleteView(AdminOClubAdminMixin, DeleteView):
     model = PlanillaExamen
-    template_name = 'clubes/planilla_examen_confirm_delete.html'  # Plantilla por defecto que busca Django
-    success_url = reverse_lazy('clubes:listar_planilla_examen')  # Redirige a la lista después de eliminar una planilla de examen
-
-class ParametroEvaluacionCreateView(LoginRequiredMixinConMensaje, SharedFormMixin, CreateView):
-    model = ParametroEvaluacion
-    form_class = ParametroEvaluacionForm
-    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')  # Redirige a la lista de parámetros de evaluación después de crear un parámetro
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['titulo'] =f'Crear parametro de elvaluacion{self.object}'
-        return context
-
-class ParametroEvaluacionDetailView(LoginRequiredMixinConMensaje, ListView):
-    model = ParametroEvaluacion
-    template_name = 'clubes/parametro_evaluacion_detail.html'
-    context_object_name = 'parametros'  # Nombre del contexto para acceder a los parámetros de evaluación en la plantilla
+    template_name = 'clubes/planillaexamen/planillaexamen_confirm_delete.html'
+    success_url = reverse_lazy('clubes:listar_planillas_examen')
 
     def get_queryset(self):
-        # Filtra los parámetros de evaluación por el ID proporcionado en la URL
-        parametro = self.kwargs.get('parametro')
-        return ParametroEvaluacion.objects.filter(id=parametro)
-    
-class ParametroEvaluacionListView(LoginRequiredMixinConMensaje, ListView):
+        return planillas_gestionables_por(self.request.user).filter(
+            resultados__isnull=True,
+        ).distinct()
+
+
+class ParametroEvaluacionListView(AdminOClubAdminMixin, ListView):
     model = ParametroEvaluacion
-    template_name = 'clubes/paramevalua/parametro_evaluacion_list.html'
-    context_object_name = 'parametros'  # Nombre del contexto para acceder a los parámetros de evaluación en la plantilla
-
-class ParametroEvaluacionUpdateView(LoginRequiredMixinConMensaje, SharedFormMixin, UpdateView):
-    model = ParametroEvaluacion
-    form_class = ParametroEvaluacionForm
-    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')  # Redirige a la lista de parámetros de evaluación después de editar un parámetro
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Editar parámetro de evaluación {self.object}'
-        return context
-
-class ParametroEvaluacionDeleteView(LoginRequiredMixinConMensaje, DeleteView):
-    model = ParametroEvaluacion
-    template_name = 'clubes/parametro_evaluacion_confirm_delete.html'  # Plantilla por defecto que busca Django
-    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')  # Redirige a la lista después de eliminar un parámetro de evaluación
-
-class PlanillaExamenDetailView(LoginRequiredMixinConMensaje, ListView):
-    model = PlanillaExamen
-    template_name = 'clubes/planilla_examen_detail.html'
-    context_object_name = 'planillas'  # Nombre del contexto para acceder a las planillas de examen en la plantilla
+    template_name = 'clubes/paramevalua/parametro_list.html'
+    context_object_name = 'parametros'
 
     def get_queryset(self):
-        # Filtra las planillas de examen por el ID del fichaje proporcionado en la URL
-        fichaje = self.kwargs.get('fichaje')
-        return PlanillaExamen.objects.filter(fichaje=fichaje)
+        return ParametroEvaluacion.objects.filter(
+            planilla__in=planillas_gestionables_por(self.request.user),
+        ).select_related('planilla')
 
-class ResultadoExamenCreateView(LoginRequiredMixinConMensaje, SharedFormMixin, CreateView):
-    model = PlanillaExamen
-    form_class = ResultadoExamenForm
-    success_url = reverse_lazy('clubes:listar_planilla_examen')  # Redirige a la lista de planillas de examen después de crear una planilla
+
+class ParametroEvaluacionCreateView(
+    AdminOClubAdminMixin,
+    SharedFormMixin,
+    CreateView,
+):
+    model = ParametroEvaluacion
+    form_class = ParametroEvaluacionForm
+    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
+    def get_initial(self):
+        initial = super().get_initial()
+        planilla_pk = self.kwargs.get('planilla_pk')
+        if planilla_pk:
+            initial['planilla'] = get_object_or_404(
+                planillas_gestionables_por(self.request.user),
+                pk=planilla_pk,
+            )
+        return initial
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Crear resultado de examen{self.object}'
+        context['titulo'] = 'Crear parámetro de evaluación'
+        context['url_volver'] = 'clubes:listar_planillas_examen'
         return context
-    
+
+
+class ParametroEvaluacionUpdateView(
+    AdminOClubAdminMixin,
+    SharedFormMixin,
+    UpdateView,
+):
+    model = ParametroEvaluacion
+    form_class = ParametroEvaluacionForm
+    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')
+
+    def get_queryset(self):
+        return ParametroEvaluacion.objects.filter(
+            planilla__in=planillas_gestionables_por(self.request.user),
+        )
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['user'] = self.request.user
+        return kwargs
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context['titulo'] = f'Editar parámetro {self.object}'
+        context['url_volver'] = 'clubes:listar_parametros_evaluacion'
+        return context
+
+
+class ParametroEvaluacionDeleteView(AdminOClubAdminMixin, DeleteView):
+    model = ParametroEvaluacion
+    template_name = 'clubes/paramevalua/parametro_confirm_delete.html'
+    success_url = reverse_lazy('clubes:listar_parametros_evaluacion')
+
+    def get_queryset(self):
+        return ParametroEvaluacion.objects.filter(
+            planilla__in=planillas_gestionables_por(self.request.user),
+            metricas_registradas__isnull=True,
+        ).distinct()
+
+
 class ResultadoExamenListView(LoginRequiredMixinConMensaje, ListView):
-    model = PlanillaExamen
-    template_name = 'clubes/resultado_examen_list.html'
-    context_object_name = 'resultados'  # Nombre del contexto para acceder a los resultados de examen en la plantilla
-
-class ResultadoExamenUpdateView(LoginRequiredMixinConMensaje, SharedFormMixin, UpdateView):
-    model = PlanillaExamen
-    form_class = ResultadoExamenForm
-    success_url = reverse_lazy('clubes:listar_resultados_examen')  # Redirige a la lista de resultados de examen después de editar un resultado
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Editar resultado de examen {self.object}'
-        return context
-
-class ResultadoExamenDeleteView(LoginRequiredMixinConMensaje, DeleteView):
-    model = PlanillaExamen
-    template_name = 'clubes/resultado_examen_confirm_delete.html'
-    success_url = reverse_lazy('clubes:listar_resultados_examen')
-
-class ResultadoExamenDetailView(LoginRequiredMixinConMensaje, ListView):
-    model = PlanillaExamen
-    template_name = 'clubes/resultado_examen_detail.html'
-    context_object_name = 'resultados'  # Nombre del contexto para acceder a los resultados de examen en la plantilla
+    model = ResultadoExamen
+    template_name = 'clubes/resulexamen/resulexamen_list.html'
+    context_object_name = 'resultados'
 
     def get_queryset(self):
-        # Filtra los resultados de examen por el ID del fichaje proporcionado en la URL
-        fichaje = self.kwargs.get('fichaje')
-        return PlanillaExamen.objects.filter(fichaje=fichaje)
+        return resultados_visibles_para(self.request.user)
 
 
-class MetricaRegistradaCreateView(LoginRequiredMixinConMensaje, SharedFormMixin, CreateView):
-    model = MetricaRegistrada
-    form_class = MetricaRegistradaForm
-    success_url = reverse_lazy('clubes:listar_metricas_registradas')  # Redirige a la lista de métricas registradas después de crear una métrica
-
-    def get_context_data(self, **kwargs):
-        context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Crear métrica registrada{self.object}'
-        return context
-
-class MetricaRegistradaDeatilView(LoginRequiredMixinConMensaje, DetailView):
-    pass
-    
 class MetricaRegistradaListView(LoginRequiredMixinConMensaje, ListView):
     model = MetricaRegistrada
-    template_name = 'clubes/metrica/metrica_registrada_list.html'
-    context_object_name = 'metricas'  # Nombre del contexto para acceder a las métricas registradas en la plantilla
+    template_name = 'clubes/metrica/metrica_list.html'
+    context_object_name = 'metricas'
 
-class MetricaRegistradaUpdateView(LoginRequiredMixinConMensaje, SharedFormMixin, UpdateView):
-    model = MetricaRegistrada
-    form_class = MetricaRegistradaForm
-    success_url = reverse_lazy('clubes:listar_metricas_registradas')  # Redirige a la lista de métricas registradas después de editar una métrica
+    def get_queryset(self):
+        return MetricaRegistrada.objects.filter(
+            resultado__in=resultados_visibles_para(self.request.user),
+        ).select_related('resultado', 'parametro')
+
+
+class EntrenadorExamenMixin(
+    LoginRequiredMixinConMensaje,
+    RolRequeridoMixin,
+):
+    rol_requerido = ['ENTRENADOR']
+
+    def get_fichaje(self):
+        if not hasattr(self, '_fichaje'):
+            get_object_or_404(
+                AsignacionEntrenador,
+                entrenador__usuario=self.request.user,
+                perfil_club__club_id=self.kwargs['club_pk'],
+                disciplina_id=self.kwargs['disciplina_pk'],
+                categoria_id=self.kwargs['categoria_pk'],
+            )
+            self._fichaje = get_object_or_404(
+                Fichaje.objects.select_related(
+                    'socio__perfil_club',
+                    'disciplina',
+                    'categoria',
+                ),
+                pk=self.kwargs['fichaje_pk'],
+                socio__perfil_club__club_id=self.kwargs['club_pk'],
+                disciplina_id=self.kwargs['disciplina_pk'],
+                categoria_id=self.kwargs['categoria_pk'],
+                is_active=True,
+            )
+        return self._fichaje
+
+
+class AplicarPlanillaView(EntrenadorExamenMixin, FormView):
+    form_class = AplicarPlanillaForm
+    template_name = 'clubes/form_template.html'
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['fichaje'] = self.get_fichaje()
+        return kwargs
+
+    def form_valid(self, form):
+        self.resultado = ResultadoExamen.objects.create(
+            planilla=form.cleaned_data['planilla'],
+            fichaje=self.get_fichaje(),
+            fecha_test=form.cleaned_data['fecha_test'],
+            observaciones=form.cleaned_data['observaciones'],
+        )
+        messages.success(
+            self.request,
+            'Evaluación iniciada. Ahora registra los resultados por parámetro.',
+        )
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        return reverse(
+            'entrenador_registrar_metricas',
+            kwargs={'resultado_pk': self.resultado.pk},
+        )
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context['titulo'] = f'Editar métrica registrada {self.object}'
+        context.update({
+            'titulo': 'Registrar evaluación física',
+            'fichaje': self.get_fichaje(),
+            'url_volver': 'entrenador_home',
+            'sin_planillas': not context['form'].fields[
+                'planilla'
+            ].queryset.exists(),
+        })
         return context
 
-class MetricaRegistradaDeleteView(LoginRequiredMixinConMensaje, DeleteView):
-    model = MetricaRegistrada
-    template_name = 'clubes/metrica_registrada_confirm_delete.html'
-    success_url = reverse_lazy('clubes:listar_metricas_registradas')
+
+class RegistrarMetricasExamenView(EntrenadorExamenMixin, FormView):
+    form_class = RegistrarMetricasExamenForm
+    template_name = 'clubes/form_template.html'
+
+    def get_resultado(self):
+        if not hasattr(self, '_resultado'):
+            resultado = get_object_or_404(
+                ResultadoExamen.objects.select_related(
+                    'planilla',
+                    'fichaje__socio__perfil_club__perfil',
+                    'fichaje__disciplina',
+                    'fichaje__categoria',
+                ),
+                pk=self.kwargs['resultado_pk'],
+            )
+            if not entrenador_puede_evaluar_fichaje(
+                self.request.user,
+                resultado.fichaje,
+            ):
+                raise Http404
+            self._resultado = resultado
+        return self._resultado
+
+    def get_form_kwargs(self):
+        kwargs = super().get_form_kwargs()
+        kwargs['resultado'] = self.get_resultado()
+        return kwargs
+
+    def form_valid(self, form):
+        with transaction.atomic():
+            form.save()
+        messages.success(self.request, 'Resultados del examen guardados.')
+        return super().form_valid(form)
+
+    def get_success_url(self):
+        fichaje = self.get_resultado().fichaje
+        return reverse(
+            'entrenador_fichajes',
+            kwargs={
+                'club_pk': fichaje.socio.perfil_club.club_id,
+                'disciplina_pk': fichaje.disciplina_id,
+                'categoria_pk': fichaje.categoria_id,
+            },
+        )
+
+    def get_context_data(self, **kwargs):
+        context = super().get_context_data(**kwargs)
+        context.update({
+            'titulo': 'Registrar resultados por parámetro',
+            'resultado': self.get_resultado(),
+            'fichaje': self.get_resultado().fichaje,
+            'url_volver': 'entrenador_home',
+        })
+        return context

@@ -13,6 +13,11 @@
                 {{titulo|upper}}
                 <hr>
             </h6>
+            {% if sin_planillas %}
+                <div class="alert alert-warning" role="alert">
+                    No hay planillas disponibles para este club. Solicita a un administrador que cree una planilla con parámetros.
+                </div>
+            {% endif %}
             <form method="POST" enctype="multipart/form-data" {% block form_attributes %}{% endblock %}>
                 {% csrf_token %}
                 {% block form_fields %}{% crispy form %}{% endblock %}

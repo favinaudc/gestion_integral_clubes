@@ -8,6 +8,7 @@ db.sqlite3
 # Ignorar todos los archivos generados en las carpetas migrations de las apps
 apps/*/migrations/*.py
 apps/*/migrations/*.pyc
+#!apps/clubes/migrations/0004_examenes_reutilizables.py
 #!apps/clubes/migrations/0005_socio_perfil_club.py
 #!apps/clubes/migrations/0006_alter_cicloclub_options_alter_club_options_and_more.py
 #!apps/clubes/migrations/0007_asignacionentrenador.py

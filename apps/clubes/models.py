@@ -261,48 +261,227 @@ class Fichaje(models.Model):
         return descripcion
 
 class ParametroEvaluacion(models.Model):
-   
-    nombre = models.CharField(max_length=100, help_text="@Ingrese el nombre del parámetro de evaluación")
-    unidad_medida = models.CharField(max_length=200, help_text="@Ingrese la unidad de medida del parámetro de evaluación")
-    tipo_dato = models.CharField(max_length=100, help_text="@Ingrese el tipo de dato del parámetro de evaluación")
+    class TipoDato(models.TextChoices):
+        ENTERO = 'entero', 'Entero'
+        DECIMAL = 'decimal', 'Decimal'
+        TIEMPO = 'tiempo', 'Tiempo'
+
+    planilla = models.ForeignKey(
+        'PlanillaExamen',
+        on_delete=models.CASCADE,
+        related_name='parametros',
+    )
+    nombre = models.CharField(
+        max_length=100,
+        help_text="@Ingrese el nombre del parámetro de evaluación",
+    )
+    unidad_medida = models.CharField(
+        max_length=200,
+        help_text="@Ingrese la unidad de medida del parámetro de evaluación",
+    )
+    tipo_dato = models.CharField(
+        max_length=10,
+        choices=TipoDato.choices,
+        help_text="@Ingrese el tipo de dato del parámetro de evaluación",
+    )
 
     def __str__(self):
         return self.nombre
 
+    def clean(self):
+        super().clean()
+        if self.pk and self.metricas_registradas.exists():
+            anterior = ParametroEvaluacion.objects.only(
+                'planilla_id',
+                'tipo_dato',
+                'unidad_medida',
+            ).get(pk=self.pk)
+            errores = {}
+            if self.planilla_id != anterior.planilla_id:
+                errores['planilla'] = (
+                    'No se puede cambiar de planilla un parámetro con resultados.'
+                )
+            if self.tipo_dato != anterior.tipo_dato:
+                errores['tipo_dato'] = (
+                    'No se puede cambiar el tipo de dato de un parámetro '
+                    'con resultados.'
+                )
+            if self.unidad_medida != anterior.unidad_medida:
+                errores['unidad_medida'] = (
+                    'No se puede cambiar la unidad de un parámetro '
+                    'con resultados.'
+                )
+            if errores:
+                raise ValidationError(errores)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+
 class PlanillaExamen(models.Model):
-    
-    fichaje = models.ForeignKey(Fichaje, on_delete=models.CASCADE)
-    fecha_examen = models.DateField(help_text="@Ingrese la fecha del examen")
     nombre = models.CharField(max_length=100, help_text="@Ingrese el nombre del examen")
-    diciplina = models.ForeignKey(Disciplina, on_delete=models.CASCADE)
-    parametro = models.ManyToManyField(ParametroEvaluacion)
-    #resultado = models.CharField(max_length=100, help_text="@Ingrese el resultado del examen")
-    #observaciones = models.TextField(help_text="@Ingrese las observaciones del examen", blank=True, null=True)
+    club = models.ForeignKey(
+        Club,
+        on_delete=models.CASCADE,
+        related_name='planillas_examen',
+        null=True,
+        blank=True,
+    )
+
+    def clean(self):
+        super().clean()
+        if self.pk and self.resultados.exists():
+            club_anterior_id = PlanillaExamen.objects.filter(
+                pk=self.pk,
+            ).values_list('club_id', flat=True).first()
+            if self.club_id != club_anterior_id:
+                raise ValidationError({
+                    'club': (
+                        'No se puede cambiar el alcance de una planilla '
+                        'que ya tiene resultados.'
+                    )
+                })
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def __str__(self):
+        return self.nombre
+
+
+class ResultadoExamen(models.Model):
+    planilla = models.ForeignKey(
+        PlanillaExamen,
+        on_delete=models.CASCADE,
+        related_name='resultados',
+    )
+    fichaje = models.ForeignKey(
+        Fichaje,
+        on_delete=models.CASCADE,
+        related_name='resultados_examen',
+    )
+    fecha_test = models.DateField(help_text="@Ingrese la fecha del resultado del examen")
+    observaciones = models.TextField(help_text="@Ingrese las observaciones del resultado del examen", blank=True, null=True)
+
+    def clean(self):
+        super().clean()
+        if (
+            self.planilla_id
+            and self.fichaje_id
+            and self.planilla.club_id
+            and self.planilla.club_id != self.fichaje.socio.perfil_club.club_id
+        ):
+            raise ValidationError({
+                'planilla': 'La planilla no pertenece al club del fichaje evaluado.'
+            })
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
 
     def __str__(self):
         perfil = self.fichaje.socio.perfil_club.perfil
-        return f"{perfil.nombre} {perfil.apellido} - {self.fichaje.disciplina.nombre} - {self.fichaje.categoria.nombre} - {self.fecha_examen}"
+        return (
+            f"{perfil.nombre} {perfil.apellido} - {self.planilla.nombre} - "
+            f"{self.fecha_test}"
+        )
 
-class ResultadoExamen(models.Model):
-   
-    planilla = models.ForeignKey(PlanillaExamen, on_delete=models.CASCADE)
-    fecha_test = models.DateField(help_text="@Ingrese la fecha del resultado del examen")
-    valor = models.CharField(max_length=100, help_text="@Ingrese el valor del resultado del examen")
-    observaciones = models.TextField(help_text="@Ingrese las observaciones del resultado del examen", blank=True, null=True)
-
-    def __str__(self):
-        perfil = self.planilla.fichaje.socio.perfil_club.perfil
-        return f"{perfil.nombre} {perfil.apellido} - {self.planilla.fichaje.disciplina.nombre} - {self.planilla.fichaje.categoria.nombre} - {self.planilla.fecha_examen} - {self.fecha_test}"
 
 class MetricaRegistrada(models.Model):
 
-    resultado = models.ForeignKey(ResultadoExamen, on_delete=models.CASCADE)
-    parametro = models.ForeignKey(ParametroEvaluacion, on_delete=models.CASCADE)
+    resultado = models.ForeignKey(
+        ResultadoExamen,
+        on_delete=models.CASCADE,
+        related_name='metricas',
+    )
+    parametro = models.ForeignKey(
+        ParametroEvaluacion,
+        on_delete=models.CASCADE,
+        related_name='metricas_registradas',
+    )
     valor_entero = models.IntegerField(help_text="@Ingrese el valor de la métrica registrada",null=True, blank=True)
     valor_decimal = models.DecimalField(max_digits=10, decimal_places=2, help_text="@Ingrese el valor de la métrica registrada",null=True, blank=True)
     valor_tiempo = models.DurationField(help_text="@Ingrese el valor de la métrica registrada",null=True, blank=True)
     observaciones = models.TextField(help_text="@Ingrese las observaciones de la métrica registrada", blank=True, null=True)
 
+    def clean(self):
+        super().clean()
+        errores = {}
+        valores = {
+            ParametroEvaluacion.TipoDato.ENTERO: self.valor_entero,
+            ParametroEvaluacion.TipoDato.DECIMAL: self.valor_decimal,
+            ParametroEvaluacion.TipoDato.TIEMPO: self.valor_tiempo,
+        }
+        valores_cargados = [
+            nombre for nombre, valor in (
+                ('valor_entero', self.valor_entero),
+                ('valor_decimal', self.valor_decimal),
+                ('valor_tiempo', self.valor_tiempo),
+            )
+            if valor is not None
+        ]
+        if len(valores_cargados) != 1:
+            errores['valor_entero'] = (
+                'Debe registrar exactamente un valor para el parámetro.'
+            )
+        elif self.parametro_id:
+            if self.parametro.tipo_dato not in valores:
+                errores['parametro'] = 'El parámetro tiene un tipo de dato inválido.'
+            elif valores[self.parametro.tipo_dato] is None:
+                errores[valores_cargados[0]] = (
+                    'El valor registrado no coincide con el tipo de dato del parámetro.'
+                )
+
+        if (
+            self.resultado_id
+            and self.parametro_id
+            and self.resultado.planilla_id != self.parametro.planilla_id
+        ):
+            errores['parametro'] = (
+                'El parámetro no pertenece a la planilla del examen.'
+            )
+
+        if errores:
+            raise ValidationError(errores)
+
+    def save(self, *args, **kwargs):
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=('resultado', 'parametro'),
+                name='uniq_resultado_parametro_examen',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(
+                        valor_entero__isnull=False,
+                        valor_decimal__isnull=True,
+                        valor_tiempo__isnull=True,
+                    )
+                    | models.Q(
+                        valor_entero__isnull=True,
+                        valor_decimal__isnull=False,
+                        valor_tiempo__isnull=True,
+                    )
+                    | models.Q(
+                        valor_entero__isnull=True,
+                        valor_decimal__isnull=True,
+                        valor_tiempo__isnull=False,
+                    )
+                ),
+                name='metric_exactly_one_value',
+            ),
+        ]
+
     def __str__(self):
-        perfil = self.resultado.planilla.fichaje.socio.perfil_club.perfil
-        return f"{perfil.nombre} {perfil.apellido} - {self.resultado.planilla.fichaje.disciplina.nombre} - {self.resultado.planilla.fichaje.categoria.nombre} - {self.resultado.planilla.fecha_examen} - {self.parametro.nombre} - {self.valor}"
+        valor = {
+            ParametroEvaluacion.TipoDato.ENTERO: self.valor_entero,
+            ParametroEvaluacion.TipoDato.DECIMAL: self.valor_decimal,
+            ParametroEvaluacion.TipoDato.TIEMPO: self.valor_tiempo,
+        }[self.parametro.tipo_dato]
+        return f"{self.parametro.nombre}: {valor}"

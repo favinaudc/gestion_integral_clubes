@@ -9,6 +9,12 @@ from django.core.validators import RegexValidator
 from apps.customauth.models import Perfil
 from apps.customauth.utils import dni_desde_cuit_cuil
 
+from .examenes import (
+    clubes_administrados_por,
+    es_admin,
+    planillas_gestionables_por,
+    planillas_disponibles_para,
+)
 from .models import (
     Categoria,
     Ciclo,
@@ -1060,195 +1066,230 @@ class FichajeSocioForm(forms.ModelForm):
 
 
 class ParametroEvaluacionForm(forms.ModelForm):
-    nombre = forms.CharField(
-        widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el nombre del parámetro de evaluación'
-        }) )
-    unidad_medida = forms.CharField(
-        widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese la unidad de medida del parámetro de evaluación'
-        }) )
-    tipo_dato = forms.CharField(
-        widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el tipo de dato del parámetro de evaluación'
-        }) )
-    class Meta: 
+    class Meta:
         model = ParametroEvaluacion
-        fields = ['nombre', 'unidad_medida', 'tipo_dato']   
-    def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.helper = FormHelper()
-            self.helper.form_method = 'post'
-            self.helper.layout = Layout(
-                Row(
-                    Column('nombre', css_class='form-group col-md-6 mb-3'),
-                    Column('unidad_medida', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
+        fields = ['planilla', 'nombre', 'unidad_medida', 'tipo_dato']
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None:
+            self.fields['planilla'].queryset = planillas_gestionables_por(user)
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.layout = Layout(
+            Row(
+                Column('planilla', css_class='form-group col-md-12 mb-3'),
+                css_class='row',
+            ),
+            Row(
+                Column('nombre', css_class='form-group col-md-4 mb-3'),
+                Column('unidad_medida', css_class='form-group col-md-4 mb-3'),
+                Column('tipo_dato', css_class='form-group col-md-4 mb-3'),
+                css_class='row',
+            ),
+            Row(
+                Column(
+                    Submit(
+                        'submit',
+                        'GUARDAR PARÁMETRO DE EVALUACIÓN',
+                        css_class='btn btn-success text-uppercase',
+                    ),
+                    css_class='col-md-6 mx-auto text-center mt-3',
                 ),
-                Row(
-                    Column('tipo_dato', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
-                ),
-                Row(
-                    Column(
-                        Submit('submit', 'GUARDAR PARÁMETRO DE EVALUACIÓN', css_class='btn btn-success text-uppercase '),
-                        css_class='col-md-6 mx-auto text-center mt-3'
-                    )
-                )
-            )
+            ),
+        )
+
+
 class PlanillaExamenForm(forms.ModelForm):
-    fichaje = forms.ModelChoiceField(
-            queryset=Fichaje.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    fecha_examen = forms.DateField(
-            widget=forms.DateInput(attrs={
-                'class': 'form-control', 'type': 'date'
-                }))
-    nombre = forms.CharField(
-        widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el nombre del examen'
-        }) )
-    diciplina = forms.ModelChoiceField(
-            queryset=Disciplina.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    parametro = forms.ModelChoiceField(
-            queryset=ParametroEvaluacion.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    class Meta: 
+    class Meta:
         model = PlanillaExamen
-        fields = ['fichaje', 'fecha_examen', 'nombre', 'diciplina', 'parametro']
-    def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.helper = FormHelper()
-            self.helper.form_method = 'post'
-            self.helper.layout = Layout(
-                Row(
-                    Column('fichaje', css_class='form-group col-md-6 mb-3'),
-                    Column('fecha_examen', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
+        fields = ['nombre', 'club']
+
+    def __init__(self, *args, user=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        if user is not None and es_admin(user):
+            self.fields.pop('club')
+        elif user is not None:
+            self.fields['club'].queryset = clubes_administrados_por(user)
+            self.fields['club'].empty_label = 'Seleccione el club'
+            if self.fields['club'].queryset.count() == 1:
+                self.initial['club'] = self.fields['club'].queryset.first()
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.layout = Layout(
+            Row(
+                Column('nombre', css_class='form-group col-md-6 mb-3'),
+                *(
+                    [Column('club', css_class='form-group col-md-6 mb-3')]
+                    if 'club' in self.fields
+                    else []
                 ),
-                Row(
-                    Column('nombre', css_class='form-group col-md-6 mb-3'),
-                    Column('diciplina', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
+                css_class='row',
+            ),
+            Row(
+                Column(
+                    Submit(
+                        'submit',
+                        'GUARDAR PLANILLA DE EXAMEN',
+                        css_class='btn btn-success text-uppercase',
+                    ),
+                    css_class='col-md-6 mx-auto text-center mt-3',
                 ),
-                Row(
-                    Column('parametro', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
-                ),
-                Row(
-                    Column(
-                        Submit('submit', 'GUARDAR PLANILLA DE EXAMEN', css_class='btn btn-success text-uppercase '),
-                        css_class='col-md-6 mx-auto text-center mt-3'
-                    )
-                )
-            )
-class ResultadoExamenForm(forms.ModelForm):
+            ),
+        )
+
+
+class AplicarPlanillaForm(forms.Form):
     planilla = forms.ModelChoiceField(
-            queryset=PlanillaExamen.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    parametro = forms.ModelChoiceField(
-            queryset=ParametroEvaluacion.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    resultado = forms.CharField(
-        widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el resultado del examen'
-        }) )
+        queryset=PlanillaExamen.objects.none(),
+        label='Planilla de examen',
+        widget=forms.Select(attrs={'class': 'form-control'}),
+    )
+    fecha_test = forms.DateField(
+        initial=date.today,
+        label='Fecha de evaluación',
+        widget=forms.DateInput(attrs={'class': 'form-control', 'type': 'date'}),
+    )
     observaciones = forms.CharField(
         required=False,
         widget=forms.Textarea(attrs={
             'class': 'form-control',
-            'placeholder': 'Ingrese las observaciones del examen'
-        }) )
-    class Meta: 
-        model = ResultadoExamen
-        fields = ['planilla', 'parametro', 'resultado', 'observaciones']
-    def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.helper = FormHelper()
-            self.helper.form_method = 'post'
-            self.helper.layout = Layout(
-                Row(
-                    Column('planilla', css_class='form-group col-md-6 mb-3'),
-                    Column('parametro', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
+            'placeholder': 'Ingrese las observaciones de la evaluación',
+        }),
+    )
+
+    def __init__(self, *args, fichaje, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['planilla'].queryset = planillas_disponibles_para(fichaje)
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.layout = Layout(
+            Row(
+                Column('planilla', css_class='form-group col-md-6 mb-3'),
+                Column('fecha_test', css_class='form-group col-md-6 mb-3'),
+                css_class='row',
+            ),
+            Row(
+                Column('observaciones', css_class='form-group col-md-12 mb-3'),
+                css_class='row',
+            ),
+            Row(
+                Column(
+                    Submit(
+                        'submit',
+                        'CONTINUAR A LOS RESULTADOS',
+                        css_class='btn btn-success text-uppercase',
+                    ),
+                    css_class='col-md-6 mx-auto text-center mt-3',
                 ),
-                Row(
-                    Column('resultado', css_class='form-group col-md-6 mb-3'),
-                    Column('observaciones', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
-                ),
-                Row(
-                    Column(
-                        Submit('submit', 'GUARDAR RESULTADO DE EXAMEN', css_class='btn btn-success text-uppercase '),
-                        css_class='col-md-6 mx-auto text-center mt-3'
-                    )
+            ),
+        )
+
+
+class RegistrarMetricasExamenForm(forms.Form):
+    def __init__(self, *args, resultado, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.resultado = resultado
+        self.parametros = list(resultado.planilla.parametros.order_by('pk'))
+        metricas_existentes = {
+            metrica.parametro_id: metrica
+            for metrica in resultado.metricas.all()
+        }
+
+        for parametro in self.parametros:
+            metrica = metricas_existentes.get(parametro.pk)
+            nombre_campo = f'valor_{parametro.pk}'
+            etiqueta = f'{parametro.nombre} ({parametro.unidad_medida})'
+            initial = None
+            if metrica:
+                initial = getattr(
+                    metrica,
+                    f'valor_{parametro.tipo_dato}',
                 )
+
+            if parametro.tipo_dato == ParametroEvaluacion.TipoDato.ENTERO:
+                field = forms.IntegerField(
+                    label=etiqueta,
+                    required=True,
+                    initial=initial,
+                    widget=forms.NumberInput(attrs={'class': 'form-control'}),
+                )
+            elif parametro.tipo_dato == ParametroEvaluacion.TipoDato.DECIMAL:
+                field = forms.DecimalField(
+                    label=etiqueta,
+                    required=True,
+                    initial=initial,
+                    max_digits=10,
+                    decimal_places=2,
+                    widget=forms.NumberInput(attrs={'class': 'form-control'}),
+                )
+            else:
+                field = forms.DurationField(
+                    label=etiqueta,
+                    required=True,
+                    initial=initial,
+                    widget=forms.TextInput(
+                        attrs={
+                            'class': 'form-control',
+                            'placeholder': 'HH:MM:SS',
+                        },
+                    ),
+                )
+            self.fields[nombre_campo] = field
+            self.fields[f'observaciones_{parametro.pk}'] = forms.CharField(
+                label=f'Observaciones: {parametro.nombre}',
+                required=False,
+                initial=metrica.observaciones if metrica else None,
+                widget=forms.Textarea(
+                    attrs={'class': 'form-control', 'rows': 2},
+                ),
             )
-class MetricaRegistradaForm(forms.ModelForm):
-    resultado = forms.ModelChoiceField(
-            queryset=ResultadoExamen.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    parametro = forms.ModelChoiceField(
-            queryset=ParametroEvaluacion.objects.all(), widget=forms.Select(attrs={
-                'class': 'form-control'
-                }))
-    valor_entero = forms.IntegerField(required=False, widget=forms.NumberInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el valor entero de la métrica registrada'
-            }))
-    valor_decimal = forms.DecimalField(required=False, max_digits=10, decimal_places=2, widget=forms.NumberInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el valor decimal de la métrica registrada'
-            }))
-    valor_tiempo = forms.DurationField(required=False, widget=forms.TextInput(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese el valor de tiempo de la métrica registrada (HH:MM:SS)'
-            }))
-    observaciones = forms.CharField(required=False, widget=forms.Textarea(attrs={
-            'class': 'form-control',
-            'placeholder': 'Ingrese las observaciones de la métrica registrada'
-            }))
-    class Meta: 
-        model = MetricaRegistrada
-        fields = ['resultado', 'parametro', 'valor_entero', 'valor_decimal', 'valor_tiempo', 'observaciones'] 
-    def __init__(self, *args, **kwargs):
-            super().__init__(*args, **kwargs)
-            self.helper = FormHelper()
-            self.helper.form_method = 'post'
-            self.helper.layout = Layout(
-                Row(
-                    Column('resultado', css_class='form-group col-md-6 mb-3'),
-                    Column('parametro', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
-                ),
-                Row(
-                    Column('valor_entero', css_class='form-group col-md-4 mb-3'),
-                    Column('valor_decimal', css_class='form-group col-md-4 mb-3'),
-                    Column('valor_tiempo', css_class='form-group col-md-4 mb-3'),
-                    css_class='row'
-                ),
-                Row(
-                    Column('observaciones', css_class='form-group col-md-6 mb-3'),
-                    css_class='row'
-                ),
+
+        self.helper = FormHelper()
+        self.helper.form_method = 'post'
+        self.helper.layout = Layout(
+            *[
                 Row(
                     Column(
-                        Submit('submit', 'GUARDAR MÉTRICA REGISTRADA', css_class='btn btn-success text-uppercase '),
-                        css_class='col-md-6 mx-auto text-center mt-3'
-                    )
+                        f'valor_{parametro.pk}',
+                        css_class='form-group col-md-6 mb-3',
+                    ),
+                    Column(
+                        f'observaciones_{parametro.pk}',
+                        css_class='form-group col-md-6 mb-3',
+                    ),
+                    css_class='row',
                 )
+                for parametro in self.parametros
+            ],
+            Row(
+                Column(
+                    Submit(
+                        'submit',
+                        'GUARDAR RESULTADOS',
+                        css_class='btn btn-success text-uppercase',
+                    ),
+                    css_class='col-md-6 mx-auto text-center mt-3',
+                ),
+            ),
+        )
+
+    def save(self):
+        for parametro in self.parametros:
+            valor = self.cleaned_data[f'valor_{parametro.pk}']
+            defaults = {
+                'valor_entero': None,
+                'valor_decimal': None,
+                'valor_tiempo': None,
+                'observaciones': self.cleaned_data[
+                    f'observaciones_{parametro.pk}'
+                ],
+            }
+            defaults[f'valor_{parametro.tipo_dato}'] = valor
+            MetricaRegistrada.objects.update_or_create(
+                resultado=self.resultado,
+                parametro=parametro,
+                defaults=defaults,
             )
 
 

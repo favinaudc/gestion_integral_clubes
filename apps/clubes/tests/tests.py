@@ -1478,7 +1478,7 @@ class EntrenadorPortalTests(TestCase):
 
         self.socio_a = self.crear_socio("Ana", "Alvarez", "30000001")
         self.socio_b = self.crear_socio("Bruno", "Benitez", "30000002")
-        Fichaje.objects.create(
+        self.fichaje_a = Fichaje.objects.create(
             socio=self.socio_a,
             disciplina=self.disciplina,
             categoria=self.categoria,
@@ -1572,7 +1572,7 @@ class EntrenadorPortalTests(TestCase):
             ),
         )
 
-    def test_category_page_lists_its_fichajes_and_placeholder_action(self):
+    def test_category_page_links_active_fichajes_to_physical_evaluation(self):
         response = self.client.get(
             reverse(
                 "entrenador_fichajes",
@@ -1588,7 +1588,18 @@ class EntrenadorPortalTests(TestCase):
         self.assertContains(response, "Ana")
         self.assertNotContains(response, "Bruno")
         self.assertContains(response, "Registrar evaluación física")
-        self.assertContains(response, "disabled")
+        self.assertContains(
+            response,
+            reverse(
+                "entrenador_aplicar_planilla",
+                kwargs={
+                    "club_pk": self.club.pk,
+                    "disciplina_pk": self.disciplina.pk,
+                    "categoria_pk": self.categoria.pk,
+                    "fichaje_pk": self.fichaje_a.pk,
+                },
+            ),
+        )
 
     def test_category_page_rejects_categories_not_assigned_to_trainer(self):
         response = self.client.get(

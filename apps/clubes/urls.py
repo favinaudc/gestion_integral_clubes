@@ -88,6 +88,11 @@ parametros_evaluacion_urls =[
     path('parametros_evaluacion/<int:pk>/editar/', ParametroEvaluacionUpdateView.as_view(), name='editar_parametro_evaluacion'),
     path('parametros_evaluacion/<int:pk>/eliminar/', ParametroEvaluacionDeleteView.as_view(), name='eliminar_parametro_evaluacion'),
     path('parametros_evaluacion/create/', ParametroEvaluacionCreateView.as_view(), name='crear_parametro_evaluacion'),
+    path(
+        'planillas_examen/<int:planilla_pk>/parametros/create/',
+        ParametroEvaluacionCreateView.as_view(),
+        name='crear_parametro_planilla_examen',
+    ),
 ]
 plantillas_examen_urls =[
     path('planillas_examen/', PlanillaExamenListView.as_view(), name='listar_planillas_examen'),
@@ -97,15 +102,9 @@ plantillas_examen_urls =[
 ]
 resultados_examen_urls =[
     path('resultados_examen/', ResultadoExamenListView.as_view(), name='listar_resultados_examen'),
-    path('resultados_examen/<int:pk>/editar/', ResultadoExamenUpdateView.as_view(), name='editar_resultado_examen'),
-    path('resultados_examen/<int:pk>/eliminar/', ResultadoExamenDeleteView.as_view(), name='eliminar_resultado_examen'),
-    path('resultados_examen/create/', ResultadoExamenCreateView.as_view(), name='crear_resultado_examen'),
 ]
 metricas_registradas_urls =[
-    path('metricas_registradas/', MetricaRegistradaListView.as_view(), name='listar_metricas_registradas'),  
-    path('metricas_registradas/<int:pk>/editar/', MetricaRegistradaUpdateView.as_view(), name='editar_metrica_registrada'),
-    path('metricas_registradas/<int:pk>/eliminar/', MetricaRegistradaDeleteView.as_view(), name='eliminar_metrica_registrada'),
-    path('metricas_registradas/create/', MetricaRegistradaCreateView.as_view(), name='crear_metrica_registrada')
+    path('metricas_registradas/', MetricaRegistradaListView.as_view(), name='listar_metricas_registradas'),
 ]
 
 urlpatterns += club_gestion + ciclos_urls + socios_urls + entrenadores_urls + disciplinas_urls + categorias_urls +fichaje_urls + parametros_evaluacion_urls + plantillas_examen_urls + resultados_examen_urls + metricas_registradas_urls

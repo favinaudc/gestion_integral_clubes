@@ -22,6 +22,10 @@ from apps.clubes.views.entrenador_views import (
     EntrenadorFichajesView,
     EntrenadorHomeView,
 )
+from apps.clubes.views.examenes_views import (
+    AplicarPlanillaView,
+    RegistrarMetricasExamenView,
+)
 
 
 urlpatterns = [
@@ -39,6 +43,16 @@ urlpatterns = [
         'entrenador/club/<int:club_pk>/disciplina/<int:disciplina_pk>/categoria/<int:categoria_pk>/',
         EntrenadorFichajesView.as_view(),
         name='entrenador_fichajes',
+    ),
+    path(
+        'entrenador/club/<int:club_pk>/disciplina/<int:disciplina_pk>/categoria/<int:categoria_pk>/fichaje/<int:fichaje_pk>/evaluacion/',
+        AplicarPlanillaView.as_view(),
+        name='entrenador_aplicar_planilla',
+    ),
+    path(
+        'entrenador/evaluacion/<int:resultado_pk>/resultados/',
+        RegistrarMetricasExamenView.as_view(),
+        name='entrenador_registrar_metricas',
     ),
     path('home/', home_resolver, name='home'),  # Ruta para la vista de inicio
 ]

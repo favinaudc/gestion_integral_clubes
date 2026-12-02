@@ -42,13 +42,22 @@
                                             {% endif %}
                                         </td>
                                         <td class="text-end">
-                                            <a
-                                                class="btn btn-sm btn-outline-primary text-uppercase"
-                                                type="button"                                                
-                                                title="Funcionalidad pendiente"
-                                            >
-                                                Registrar evaluación física
-                                            </a>
+                                            {% if fichaje.is_active %}
+                                                <a
+                                                    class="btn btn-sm btn-outline-primary text-uppercase"
+                                                    href="{% url 'entrenador_aplicar_planilla' club_pk=club.pk disciplina_pk=disciplina.pk categoria_pk=categoria.pk fichaje_pk=fichaje.pk %}"
+                                                >
+                                                    Registrar evaluación física
+                                                </a>
+                                            {% else %}
+                                                <button
+                                                    class="btn btn-sm btn-outline-secondary text-uppercase"
+                                                    type="button"
+                                                    disabled
+                                                >
+                                                    Fichaje inactivo
+                                                </button>
+                                            {% endif %}
                                         </td>
                                     </tr>
                                 {% endfor %}
